@@ -102,8 +102,11 @@ class CaptureRequest(BaseModel):
 
 class DiscoverRunRequest(BaseModel):
     query: str = Field(default="", max_length=120)
-    remotive: bool = True
-    himalayas: bool = True
+    remotive: bool | None = None
+    himalayas: bool | None = None
+    arbeitnow: bool | None = None
+    jobicy: bool | None = None
+    hackernews: bool | None = None
     greenhouse_tokens: list[str] = Field(default_factory=list, max_length=15)
     lever_slugs: list[str] = Field(default_factory=list, max_length=15)
     ashby_boards: list[str] = Field(default_factory=list, max_length=15)
@@ -244,11 +247,21 @@ async def capture(body: CaptureRequest) -> dict[str, object]:
     raw_model_output = None
 
     if model_slice.strip():
-        llm_res = await llm.extract_structured_with_retry(model_slice)
-        structured = llm_res["structured"]
-        structured_status = llm_res["structured_status"]
-        structured_error = llm_res["structured_error"]
-        raw_model_output = llm_res["raw_model_output"]
+        provider = store.get_provider()
+        if store.has_configured_llm(provider):
+            llm_res = await llm.extract_structured_with_retry(model_slice)
+            structured = llm_res["structured"]
+            structured_status = llm_res["structured_status"]
+            structured_error = llm_res["structured_error"]
+            raw_model_output = llm_res["raw_model_output"]
+        else:
+            structured = extract.extract_structured_deterministic(
+                extracted["page_text"],
+                extracted["structured_postings"],
+                body.url,
+                extracted["hints"],
+            )
+            structured_status = "deterministic_only"
 
     resolved_title = (structured or {}).get("title") or (
         extracted["structured_postings"][0].get("title") if extracted["structured_postings"] else None
@@ -302,6 +315,9 @@ async def discover_run(body: DiscoverRunRequest) -> dict[str, object]:
         "query": body.query or saved_cfg.get("query", ""),
         "remotive": body.remotive if body.remotive is not None else saved_cfg.get("remotive", True),
         "himalayas": body.himalayas if body.himalayas is not None else saved_cfg.get("himalayas", True),
+        "arbeitnow": body.arbeitnow if body.arbeitnow is not None else saved_cfg.get("arbeitnow", True),
+        "jobicy": body.jobicy if body.jobicy is not None else saved_cfg.get("jobicy", True),
+        "hackernews": body.hackernews if body.hackernews is not None else saved_cfg.get("hackernews", True),
         "greenhouse_tokens": body.greenhouse_tokens or saved_cfg.get("greenhouse_tokens", []),
         "lever_slugs": body.lever_slugs or saved_cfg.get("lever_slugs", []),
         "ashby_boards": body.ashby_boards or saved_cfg.get("ashby_boards", []),

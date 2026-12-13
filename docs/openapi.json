@@ -86,6 +86,17 @@
       },
       "DiscoverRunRequest": {
         "properties": {
+          "arbeitnow": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Arbeitnow"
+          },
           "ashby_boards": {
             "items": {
               "type": "string"
@@ -112,10 +123,27 @@
             "title": "Greenhouse Tokens",
             "type": "array"
           },
+          "hackernews": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hackernews"
+          },
           "himalayas": {
-            "default": true,
-            "title": "Himalayas",
-            "type": "boolean"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Himalayas"
           },
           "idempotency_key": {
             "anyOf": [
@@ -128,6 +156,17 @@
               }
             ],
             "title": "Idempotency Key"
+          },
+          "jobicy": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Jobicy"
           },
           "lever_slugs": {
             "items": {
@@ -151,9 +190,15 @@
             "type": "string"
           },
           "remotive": {
-            "default": true,
-            "title": "Remotive",
-            "type": "boolean"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remotive"
           }
         },
         "title": "DiscoverRunRequest",

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import datetime as dt
 import logging
 import re
@@ -15,6 +16,14 @@ from . import security
 logger = logging.getLogger("vritthi.connectors")
 
 _BOARD_SLUG_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$")
+
+
+def _matches_query(query: str, *fields: Any) -> bool:
+    terms = [t.strip().lower() for t in re.split(r"[\s,]+", query or "") if t.strip()]
+    if not terms:
+        return True
+    haystack = " ".join(str(f or "") for f in fields).lower()
+    return any(term in haystack for term in terms)
 
 
 def _safe_board_slug(raw: str) -> str:
@@ -201,6 +210,165 @@ async def fetch_ashby(board_name: str, limit: int = 20, client: httpx.AsyncClien
     ]
 
 
+async def fetch_arbeitnow(query: str = "", limit: int = 15, client: httpx.AsyncClient | None = None) -> list[dict[str, Any]]:
+    """Open public Arbeitnow Job Board API (no API key required)."""
+    url = "https://www.arbeitnow.com/api/job-board-api"
+    if client is not None:
+        data = await _get_json(url, client)
+    else:
+        async with httpx.AsyncClient(timeout=20.0, follow_redirects=False) as local:
+            data = await _get_json(url, local)
+    raw_jobs = data.get("data") or []
+    out: list[dict[str, Any]] = []
+    for j in raw_jobs:
+        title = j.get("title") or "Untitled Role"
+        company = j.get("company_name") or "unavailable"
+        desc = j.get("description") or ""
+        tags = j.get("tags") or []
+        if not _matches_query(query, title, company, desc, " ".join(str(t) for t in tags)):
+            continue
+        created_ts = j.get("created_at")
+        posted = (
+            dt.datetime.fromtimestamp(created_ts, tz=dt.timezone.utc).strftime("%Y-%m-%d")
+            if isinstance(created_ts, (int, float))
+            else None
+        )
+        loc = j.get("location") or "unavailable"
+        if j.get("remote") and "remote" not in str(loc).lower():
+            loc = f"{loc} (Remote)" if loc != "unavailable" else "Remote"
+        job_types = j.get("job_types") or []
+        emp = ", ".join(str(t) for t in job_types if t) or "unavailable"
+        job_url = _safe_http_url(j.get("url"), "https://www.arbeitnow.com")
+        out.append(
+            {
+                "source_id": "arbeitnow",
+                "external_id": str(j.get("slug") or job_url),
+                "url": job_url,
+                "apply_url": job_url,
+                "title": title,
+                "company": company,
+                "location": loc,
+                "employment_type": emp,
+                "date_posted": posted,
+                "apply_by_date": None,
+                "html": desc,
+                "is_official_company_source": False,
+            }
+        )
+        if len(out) >= limit:
+            break
+    return out
+
+
+async def fetch_jobicy(query: str = "", limit: int = 15, client: httpx.AsyncClient | None = None) -> list[dict[str, Any]]:
+    """Open public Jobicy Remote Jobs API (`https://jobicy.com/api/jobs`, no key required)."""
+    fetch_count = min(50, max(limit * 3, 20))
+    url = f"https://jobicy.com/api/jobs?{urlencode({'count': fetch_count})}"
+    if client is not None:
+        data = await _get_json(url, client)
+    else:
+        async with httpx.AsyncClient(timeout=20.0, follow_redirects=False) as local:
+            data = await _get_json(url, local)
+    raw_jobs = data.get("jobs") or []
+    out: list[dict[str, Any]] = []
+    for j in raw_jobs:
+        title = j.get("jobTitle") or "Untitled Role"
+        company = j.get("companyName") or "unavailable"
+        desc = j.get("jobDescription") or j.get("jobExcerpt") or ""
+        ind = j.get("jobIndustry") or ""
+        if not _matches_query(query, title, company, desc, ind):
+            continue
+        jt = j.get("jobType")
+        emp = ", ".join(str(x) for x in jt if x) if isinstance(jt, list) else str(jt or "unavailable")
+        job_url = _safe_http_url(j.get("url"), "https://jobicy.com")
+        out.append(
+            {
+                "source_id": "jobicy",
+                "external_id": str(j.get("id") or j.get("jobSlug") or job_url),
+                "url": job_url,
+                "apply_url": job_url,
+                "title": title,
+                "company": company,
+                "location": j.get("jobGeo") or "Worldwide Remote",
+                "employment_type": emp,
+                "date_posted": str(j.get("pubDate") or "")[:10] or None,
+                "apply_by_date": str(j.get("expiryDate") or "")[:10] or None,
+                "html": desc,
+                "is_official_company_source": False,
+            }
+        )
+        if len(out) >= limit:
+            break
+    return out
+
+
+def _parse_hn_company(title: str, fallback: str) -> str:
+    m = re.match(r"^([A-Za-z0-9&.\- ]{2,45}?)\s*(?:\([^)]+\))?\s+(?:is\s+hiring|hiring)\b", title, re.IGNORECASE)
+    return m.group(1).strip() if m else fallback
+
+
+async def fetch_hackernews_jobs(query: str = "", limit: int = 10, client: httpx.AsyncClient | None = None) -> list[dict[str, Any]]:
+    """Official open-source Hacker News Firebase Jobs API (YC startup postings, no key required)."""
+    ids_url = "https://hacker-news.firebaseio.com/v0/jobstories.json"
+
+    async def _fetch_all(c: httpx.AsyncClient) -> list[dict[str, Any]]:
+        story_ids = await _get_json(ids_url, c)
+        if not isinstance(story_ids, list):
+            return []
+        sample_ids = [int(i) for i in story_ids[: min(25, max(limit * 3, 12))] if isinstance(i, int)]
+        sem = asyncio.Semaphore(6)
+
+        async def _one(sid: int) -> dict[str, Any] | None:
+            async with sem:
+                try:
+                    return await _get_json(f"https://hacker-news.firebaseio.com/v0/item/{sid}.json", c)
+                except Exception:
+                    return None
+
+        items_raw = await asyncio.gather(*(_one(sid) for sid in sample_ids))
+        results: list[dict[str, Any]] = []
+        for it in items_raw:
+            if not isinstance(it, dict) or it.get("deleted") or it.get("dead"):
+                continue
+            title = it.get("title") or "YC Startup Role"
+            text_html = it.get("text") or title
+            if not _matches_query(query, title, text_html, it.get("by")):
+                continue
+            item_id = it.get("id")
+            hn_link = f"https://news.ycombinator.com/item?id={item_id}"
+            job_url = _safe_http_url(it.get("url"), hn_link)
+            ts = it.get("time")
+            posted = (
+                dt.datetime.fromtimestamp(ts, tz=dt.timezone.utc).strftime("%Y-%m-%d")
+                if isinstance(ts, (int, float))
+                else None
+            )
+            results.append(
+                {
+                    "source_id": "hackernews",
+                    "external_id": str(item_id),
+                    "url": job_url,
+                    "apply_url": job_url,
+                    "title": title,
+                    "company": _parse_hn_company(title, str(it.get("by") or "YC Startup")),
+                    "location": "Remote" if "remote" in (title + " " + text_html).lower() else "unavailable",
+                    "employment_type": "Internship" if "intern" in title.lower() else "Full-time",
+                    "date_posted": posted,
+                    "apply_by_date": None,
+                    "html": text_html,
+                    "is_official_company_source": True,
+                }
+            )
+            if len(results) >= limit:
+                break
+        return results
+
+    if client is not None:
+        return await _fetch_all(client)
+    async with httpx.AsyncClient(timeout=20.0, follow_redirects=False) as local:
+        return await _fetch_all(local)
+
+
 async def discover_from_config(
     config: dict[str, Any],
     *,
@@ -225,22 +393,32 @@ async def discover_from_config(
             logger.warning("Connector %s failed: %s", name, safe_err)
             statuses.append({"source": name, "ok": False, "count": 0, "error": safe_err})
 
+    tasks = []
     if config.get("remotive", True):
-        await _run_source("remotive", fetch_remotive(query=query, limit=limit, client=client))
+        tasks.append(_run_source("remotive", fetch_remotive(query=query, limit=limit, client=client)))
     if config.get("himalayas", True):
-        await _run_source("himalayas", fetch_himalayas(query=query, limit=limit, client=client))
+        tasks.append(_run_source("himalayas", fetch_himalayas(query=query, limit=limit, client=client)))
+    if config.get("arbeitnow", True):
+        tasks.append(_run_source("arbeitnow", fetch_arbeitnow(query=query, limit=limit, client=client)))
+    if config.get("jobicy", True):
+        tasks.append(_run_source("jobicy", fetch_jobicy(query=query, limit=limit, client=client)))
+    if config.get("hackernews", True):
+        tasks.append(_run_source("hackernews", fetch_hackernews_jobs(query=query, limit=limit, client=client)))
 
     for token in (config.get("greenhouse_tokens") or []):
         clean = str(token).strip()
         if clean:
-            await _run_source(f"greenhouse:{clean}", fetch_greenhouse(clean, limit=limit, client=client))
+            tasks.append(_run_source(f"greenhouse:{clean}", fetch_greenhouse(clean, limit=limit, client=client)))
     for slug in (config.get("lever_slugs") or []):
         clean = str(slug).strip()
         if clean:
-            await _run_source(f"lever:{clean}", fetch_lever(clean, limit=limit, client=client))
+            tasks.append(_run_source(f"lever:{clean}", fetch_lever(clean, limit=limit, client=client)))
     for board in (config.get("ashby_boards") or []):
         clean = str(board).strip()
         if clean:
-            await _run_source(f"ashby:{clean}", fetch_ashby(clean, limit=limit, client=client))
+            tasks.append(_run_source(f"ashby:{clean}", fetch_ashby(clean, limit=limit, client=client)))
+
+    if tasks:
+        await asyncio.gather(*tasks)
 
     return items, statuses

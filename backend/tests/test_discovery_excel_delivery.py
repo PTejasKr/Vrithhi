@@ -328,3 +328,109 @@ def test_recent_captures_24h_filter_and_api_endpoint(monkeypatch):
             assert len(fe_items) == 1
             assert fe_items[0]["title"] == "Frontend Engineer"
             assert fe_items[0]["role_category"] == "Frontend"
+
+
+@pytest.mark.anyio
+async def test_open_source_public_workers_arbeitnow_jobicy_and_hn_jobs():
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if "arbeitnow.com" in url:
+            return httpx.Response(
+                200,
+                json={
+                    "data": [
+                        {
+                            "slug": "python-intern-1",
+                            "company_name": "OpenTech GmbH",
+                            "title": "Python Backend Intern",
+                            "description": "<p>FastAPI and SQL internship for freshers.</p>",
+                            "remote": True,
+                            "url": "https://www.arbeitnow.com/jobs/companies/opentech/python-intern-1",
+                            "tags": ["Python"],
+                            "job_types": ["Internship"],
+                            "location": "Berlin",
+                            "created_at": 1760000000,
+                        }
+                    ]
+                },
+            )
+        if "jobicy.com" in url:
+            return httpx.Response(
+                200,
+                json={
+                    "jobs": [
+                        {
+                            "id": 42,
+                            "url": "https://jobicy.com/jobs/42-python-dev",
+                            "jobTitle": "Junior Python Developer",
+                            "companyName": "RemoteCo",
+                            "jobIndustry": "Engineering",
+                            "jobType": ["full-time"],
+                            "jobGeo": "Anywhere",
+                            "jobDescription": "<p>Python and Docker remote engineer.</p>",
+                            "pubDate": "2026-12-10 10:00:00",
+                        }
+                    ]
+                },
+            )
+        if "jobstories.json" in url:
+            return httpx.Response(200, json=[9001])
+        if "item/9001.json" in url:
+            return httpx.Response(
+                200,
+                json={
+                    "id": 9001,
+                    "by": "acme",
+                    "time": 1760000000,
+                    "title": "Acme (YC S25) is hiring a Python Engineer",
+                    "url": "https://acme.example.com/jobs/python",
+                },
+            )
+        return httpx.Response(404)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        arb = await connectors.fetch_arbeitnow(query="python", limit=5, client=client)
+        jobicy = await connectors.fetch_jobicy(query="python", limit=5, client=client)
+        hn = await connectors.fetch_hackernews_jobs(query="python", limit=5, client=client)
+
+    assert len(arb) == 1 and arb[0]["source_id"] == "arbeitnow" and "Remote" in arb[0]["location"]
+    assert len(jobicy) == 1 and jobicy[0]["source_id"] == "jobicy"
+    assert len(hn) == 1 and hn[0]["source_id"] == "hackernews" and hn[0]["company"] == "Acme"
+
+
+def test_capture_works_deterministically_without_llm_key(monkeypatch):
+    key = Fernet.generate_key().decode("utf-8")
+    with tempfile.TemporaryDirectory() as tmp:
+        monkeypatch.setenv("VRITTHI_DB", os.path.join(tmp, "nokey.db"))
+        monkeypatch.setenv("ENCRYPTION_KEY", key)
+        monkeypatch.setenv("VRITTHI_TOKEN", "nokey-token")
+        security.rate_limiter.reset()
+
+        with TestClient(main.app) as client:
+            headers = {"X-Vritthi-Token": "nokey-token"}
+            job_res = client.post(
+                "/v1/capture",
+                headers=headers,
+                json={
+                    "url": "https://acme.example.org/careers/intern",
+                    "text": "Junior Python Engineer at Acme Corp\nRemote, Full-time\nResponsibilities: Build FastAPI and SQL APIs. Freshers welcome.",
+                },
+            )
+            assert job_res.status_code == 200
+            body = job_res.json()
+            assert body["is_listing"] is True
+            assert body["structured_status"] == "deterministic_only"
+            assert "Python" in body["structured"]["required_skills"]
+            assert body["structured"]["fresher_accepted"] == "yes"
+
+            blog_res = client.post(
+                "/v1/capture",
+                headers=headers,
+                json={
+                    "url": "https://blog.example.org/sourdough",
+                    "text": "Weekend Sourdough Notes\nMix flour, water, and salt. Bake for 40 minutes.",
+                },
+            )
+            assert blog_res.status_code == 200
+            assert blog_res.json()["is_listing"] is False
+            assert blog_res.json()["structured_status"] == "deterministic_only"

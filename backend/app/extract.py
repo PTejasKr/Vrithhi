@@ -191,6 +191,114 @@ def extract_hr_and_dates(
     }
 
 
+_JOB_SIGNAL_RE = re.compile(
+    r"\b(hiring|job\s+description|responsibilities|qualifications|requirements|apply\s+(?:now|online|by)|"
+    r"full[- ]?time|part[- ]?time|internship|intern|fresher|engineer|developer|designer|analyst|"
+    r"manager|salary|stipend|remote|hybrid|careers)\b",
+    re.IGNORECASE,
+)
+
+_COMMON_SKILLS = (
+    "Python", "JavaScript", "TypeScript", "Java", "Go", "Golang", "Rust", "C++", "C#", "SQL",
+    "FastAPI", "Django", "Flask", "React", "Next.js", "Vue", "Angular", "Node.js", "Express",
+    "Docker", "Kubernetes", "Terraform", "AWS", "GCP", "Azure", "PostgreSQL", "MySQL", "MongoDB",
+    "Redis", "GraphQL", "REST", "Git", "Linux", "PyTorch", "TensorFlow", "LLM", "Figma", "HTML", "CSS",
+)
+
+
+def extract_structured_deterministic(
+    full_text: str,
+    structured_postings: list[dict[str, Any]],
+    source_url: str,
+    hints: dict[str, Any],
+) -> dict[str, Any]:
+    """
+    Zero-key deterministic job parser matching JOB_EXTRACTION_SCHEMA.
+    Allows /v1/capture and discovery to work out of the box without any external AI key.
+    """
+    primary = structured_postings[0] if structured_postings else {}
+    lines = [ln.strip() for ln in (full_text or "").splitlines() if ln.strip()]
+    first_line = lines[0][:140] if lines else ""
+
+    looks_like_job = bool(structured_postings) or len(_JOB_SIGNAL_RE.findall(full_text[:4000])) >= 2
+    if not looks_like_job:
+        return {
+            "title": "unknown",
+            "company": "unknown",
+            "location": "unknown",
+            "remote": "unknown",
+            "employment_type": "unknown",
+            "experience_min_years": None,
+            "fresher_accepted": "unknown",
+            "required_skills": [],
+            "application_instructions": None,
+            "summary": (full_text[:240].strip() or "Page does not appear to be a job listing."),
+        }
+
+    title = str(primary.get("title") or "").strip() or first_line or "Job Opportunity"
+    company = str(primary.get("company") or "").strip()
+    if not company:
+        at_match = re.search(r"\b(?:at|@)\s+([A-Z][A-Za-z0-9&.\- ]{1,50})", first_line)
+        company = at_match.group(1).strip() if at_match else (urlparse(source_url).hostname or "unknown").removeprefix("www.")
+
+    loc_raw = primary.get("location")
+    if isinstance(loc_raw, dict):
+        addr = loc_raw.get("address") if isinstance(loc_raw.get("address"), dict) else {}
+        loc_str = ", ".join(str(x) for x in (addr.get("addressLocality"), addr.get("addressCountry")) if x) or "unknown"
+    elif isinstance(loc_raw, str) and loc_raw.strip():
+        loc_str = loc_raw.strip()
+    elif re.search(r"\bremote\b", full_text[:2500], re.IGNORECASE):
+        loc_str = "Remote"
+    else:
+        loc_str = "unknown"
+
+    low = full_text[:4000].lower()
+    if "hybrid" in low:
+        remote = "hybrid"
+    elif "remote" in low:
+        remote = "yes"
+    elif re.search(r"\b(on[- ]?site|onsite|in[- ]?office)\b", low):
+        remote = "no"
+    else:
+        remote = "unknown"
+
+    emp_type = str(primary.get("employment_type") or "").strip()
+    if not emp_type:
+        if re.search(r"\bintern(ship)?\b", low):
+            emp_type = "Internship"
+        elif re.search(r"\bpart[- ]?time\b", low):
+            emp_type = "Part-time"
+        elif re.search(r"\bcontract\b", low):
+            emp_type = "Contract"
+        elif re.search(r"\bfull[- ]?time\b", low):
+            emp_type = "Full-time"
+        else:
+            emp_type = "unknown"
+
+    exp_match = re.search(r"\b(\d{1,2})\s*\+?\s*(?:years|yrs)\b", low)
+    exp_min = float(int(exp_match.group(1))) if exp_match else (0.0 if hints.get("fresher_mentioned") else None)
+    fresher = "yes" if (hints.get("fresher_mentioned") or hints.get("entry_level_mentioned")) else "unknown"
+
+    skills = [
+        sk for sk in _COMMON_SKILLS
+        if re.search(rf"(?:^|[^A-Za-z0-9_]){re.escape(sk)}(?:[^A-Za-z0-9_]|$)", full_text[:8000], re.IGNORECASE)
+    ][:12]
+
+    summary_text = " ".join(lines[:4])[:280].strip() or "Captured deterministically without external AI."
+    return {
+        "title": title[:160],
+        "company": company[:120],
+        "location": loc_str[:120],
+        "remote": remote,
+        "employment_type": emp_type[:60],
+        "experience_min_years": exp_min,
+        "fresher_accepted": fresher,
+        "required_skills": skills,
+        "application_instructions": None,
+        "summary": summary_text,
+    }
+
+
 def extract(
     html: str | None,
     text: str | None,

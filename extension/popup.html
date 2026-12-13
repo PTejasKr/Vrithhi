@@ -489,6 +489,9 @@
     <label class="check-row"><input id="autoCheckStartup" type="checkbox" checked /> Check for jobs automatically when browser turns on</label>
     <label class="check-row"><input id="srcRemotive" type="checkbox" checked /> Remotive remote jobs (Tier 2)</label>
     <label class="check-row"><input id="srcHimalayas" type="checkbox" checked /> Himalayas remote jobs (Tier 2)</label>
+    <label class="check-row"><input id="srcArbeitnow" type="checkbox" checked /> Arbeitnow public job board (No-key)</label>
+    <label class="check-row"><input id="srcJobicy" type="checkbox" checked /> Jobicy remote jobs (No-key)</label>
+    <label class="check-row"><input id="srcHackernews" type="checkbox" checked /> Hacker News YC startup jobs (No-key)</label>
     <label class="check-row"><input id="enrichWithAi" type="checkbox" checked /> Enrich new startup jobs with AI (within cap)</label>
 
     <label class="field-lbl" for="greenhouseTokens">Greenhouse company board tokens (comma-separated)</label>
@@ -505,12 +508,15 @@
     <label class="field-lbl" for="preset">Provider preset (fills Base URL)</label>
     <select id="preset">
       <option value="">Custom OpenAI-compatible…</option>
+      <option value="https://models.github.ai/inference">GitHub Models (Free w/ GitHub PAT)</option>
+      <option value="https://router.huggingface.co/v1">Hugging Face Inference (Open Weights)</option>
+      <option value="https://openrouter.ai/api/v1">OpenRouter (:free open models)</option>
+      <option value="https://api.groq.com/openai/v1">Groq (Free tier fast open weights)</option>
+      <option value="https://gen.pollinations.ai/v1">Pollinations AI (Open endpoint)</option>
+      <option value="http://localhost:11434/v1">Ollama (local open-source, no key)</option>
+      <option value="http://localhost:8000/v1">vLLM / Local NIM (open-source)</option>
       <option value="https://integrate.api.nvidia.com/v1">NVIDIA NIM (hosted)</option>
       <option value="https://api.openai.com/v1">OpenAI</option>
-      <option value="https://api.groq.com/openai/v1">Groq</option>
-      <option value="https://openrouter.ai/api/v1">OpenRouter</option>
-      <option value="http://localhost:11434/v1">Ollama (local)</option>
-      <option value="http://localhost:8000/v1">vLLM / Local NIM</option>
       <option value="https://api.anthropic.com/v1">Anthropic (native Messages API)</option>
     </select>
 

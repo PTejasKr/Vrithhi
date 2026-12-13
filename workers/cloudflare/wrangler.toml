@@ -1,0 +1,12 @@
+name = "vritthi-cron-worker"
+main = "src/worker.js"
+compatibility_date = "2026-01-01"
+
+[vars]
+VRITTHI_API_URL = "https://vritthi-ptk.fly.dev"
+VRITTHI_QUERY = ""
+VRITTHI_LIMIT_PER_SOURCE = "8"
+
+[triggers]
+# Runs on Cloudflare Workers Free tier every 6 hours (4 runs/day out of 100,000 free/day)
+crons = ["0 */6 * * *"]

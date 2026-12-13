@@ -8,13 +8,15 @@
 
 ## 1. Automated Mocked & Unit Tests (Passed)
 
-### 1.1 Backend Suite (`pytest backend/tests -v`) — 27/27 Passed
+### 1.1 Backend Suite (`pytest backend/tests -v`) — 29/29 Passed
 
 | Test File | Test Name | Mode | Status |
 |---|---|---|---|
 | `backend/tests/test_discovery_excel_delivery.py` | `test_extract_hr_and_dates_extracts_public_details_and_never_fabricates` | Unit | **PASSED** |
 | `backend/tests/test_discovery_excel_delivery.py` | `test_excel_report_contains_required_columns_hyperlinks_and_overflow_archive` | Unit (`openpyxl`) | **PASSED** |
 | `backend/tests/test_discovery_excel_delivery.py` | `test_smart_delivery_auto_detects_email_vs_webhook` | Mocked HTTP (`MockTransport`) | **PASSED** |
+| `backend/tests/test_discovery_excel_delivery.py` | `test_open_source_public_workers_arbeitnow_jobicy_and_hn_jobs` | Mocked HTTP (`MockTransport`) | **PASSED** |
+| `backend/tests/test_discovery_excel_delivery.py` | `test_capture_works_deterministically_without_llm_key` | FastAPI `TestClient` (Zero-Key) | **PASSED** |
 | `backend/tests/test_discovery_excel_delivery.py` | `test_discover_run_deduplicates_and_generates_excel_and_delivers` | FastAPI `TestClient` + Mocked Connectors | **PASSED** |
 | `backend/tests/test_discovery_excel_delivery.py` | `test_classify_role_category_covers_core_disciplines` | Unit | **PASSED** |
 | `backend/tests/test_discovery_excel_delivery.py` | `test_recent_captures_24h_filter_and_api_endpoint` | SQLite + FastAPI `TestClient` | **PASSED** |
@@ -39,7 +41,7 @@
 | `backend/tests/test_extract_and_api.py` | `test_api_auth_setup_capture_usage_and_402_budget_stop` | FastAPI `TestClient` + Mocked Adapter | **PASSED** |
 | `backend/tests/test_extract_and_api.py` | `test_cors_blocks_unlisted_web_origin_and_allows_chrome_extension` | FastAPI `TestClient` | **PASSED** |
 
-### 1.2 MV3 Extension Suite (`node --test tests/extension_popup.test.mjs`) — 8/8 Passed
+### 1.2 MV3 Extension & Cloudflare Worker Suites (`node --test tests/extension_popup.test.mjs tests/cloudflare_worker.test.mjs`) — 11/11 Passed
 
 - `usage bar displays normal, 80% warn, 95% critical, and 100% exhausted states` — **PASSED** (harness)
 - `saveSettingsAndTest respects emailConsent, saves delivery settings, and NEVER stores API key locally` — **PASSED** (mocked `fetch` + memory `storage`)
@@ -49,6 +51,9 @@
 - `popup HTML removes Vritthi naming text and puts book-with-gear capsule at bottom end` — **PASSED** (HTML markup audit)
 - `Recents 24h helpers validate role categories, relative age, and category API query` — **PASSED** (unit + mocked `fetch`)
 - `extension manifest respects MV3 minimal permissions and optional identity.email` — **PASSED** (manifest audit)
+- `normalizeBackendBase allows HTTPS and localhost, rejects remote HTTP` (`tests/cloudflare_worker.test.mjs`) — **PASSED** (unit)
+- `triggerBackendDiscovery sends open-source worker flags and X-Vritthi-Token` (`tests/cloudflare_worker.test.mjs`) — **PASSED** (mocked `fetch`)
+- `worker fetch enforces auth on POST /trigger` (`tests/cloudflare_worker.test.mjs`) — **PASSED** (auth/headers)
 
 ### 1.3 Preserved Standalone v1 Suite (`standalone/` `npm test`) — 14/14 Passed
 
@@ -56,7 +61,7 @@
 
 ### 1.4 Security & Build Packaging Checks — Passed
 
-- `scripts/check_secrets.py --all` passed (`0` leaks found across backend, extension, standalone, tests, docs, scripts, and both generated zips).
+- `scripts/check_secrets.py --all` passed (`0` leaks found across backend, extension, standalone, workers, tests, docs, scripts, and both generated zips).
 - `scripts/build_release.py` generated `docs/openapi.json`, `.tmp/vritthi-extension-v0.4.0.zip`, `.tmp/vritthi-release-v0.4.0.zip`, and `.tmp/SHA256SUMS.txt`.
 
 ---
@@ -69,4 +74,4 @@
 | **Virtual Browser E2E (`scripts/verify_virtual_browser.py`)** | **PASSED (VIRTUAL CHROMIUM)** | Loaded unpacked MV3 `extension/` into Playwright Chrome for Testing 160 (`channel="chromium"`, `headless=True`) against a live local `uvicorn` FastAPI server + local test pages + mocked OpenAI/webhook HTTP server. Verified ultra-minimal Neo-Candy popup (no `"Vritthi"` text, Book+Gear capsule at bottom end), Screen Access & Email Consent controls, 1-token test, zero local API key storage, 80% amber & 95% red bars, HTTP 402 budget stop, **Recents 24h tab + Backend/Frontend/Marketing/Sales category filters**, mailed `.xlsx` containing Posting Date, Apply Date, HR Email, HR LinkedIn & Full Description, background discovery check, `.xlsx` download, and Dark Mode Neo-Candy layout. |
 | **Live LLM Provider Test (`NVIDIA NIM / OpenAI / Groq / OpenRouter / Anthropic`)** | **NOT RUN** | No user-supplied live provider API key was provided in this session (per Requirement I, live provider tests run only when the user supplies a key). |
 | **Live Resend Email Delivery** | **NOT RUN** | No `RESEND_API_KEY` was supplied; Resend header/error handling verified via mocked `httpx.MockTransport`. |
-| **Local `docker compose up` Smoke Test** | **NOT RUN** | Docker Desktop's local Linux Engine daemon was stopped on this host (`dockerDesktopLinuxEngine` pipe unavailable); container build & runtime startup were verified instead via Fly.io's remote Docker builder (`backend/Dockerfile`). |
+| **Local `docker compose up` Smoke Test** | **PASSED (LOCAL DOCKER)** | Built `vrithhi-api` from `backend/Dockerfile` via `docker compose up -d --build` (`scripts/vritthi.py start`); container `vrithhi-api-1` reported `healthy` on `0.0.0.0:8000->8000/tcp`. Verified unauthenticated `GET /v1/health` (`200`), unauthenticated `GET /v1/usage` (`401`), and authenticated `GET /v1/usage` (`200`), `GET /v1/captures/recent?hours=24` (`200`), and `GET /v1/report/xlsx` (`200`, valid `PK` `.xlsx` binary). |

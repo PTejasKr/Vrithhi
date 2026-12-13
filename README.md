@@ -26,19 +26,23 @@ Verify the server is healthy: `curl http://localhost:8000/v1/health` -> `{"ok": 
 
 ---
 
-## Connecting a Provider
+## Connecting a Provider (Optional — Deterministic Mode Works Out of the Box)
 
-No model IDs or endpoints are hard-coded. Open the Vritthi popup -> **Settings**, choose a preset or enter your own OpenAI-compatible endpoint, copy the exact model ID from your provider's catalog, paste your API key, and click **Save & test** (which runs a minimal one-token connection test).
+Vritthi works immediately **with zero AI keys**: page captures (`/v1/capture`) and all 5 open job-board workers (**Remotive**, **Himalayas**, **Arbeitnow**, **Jobicy**, **Hacker News YC Jobs**) extract job titles, skills, posting dates, deadlines, HR contacts, and `.xlsx` reports deterministically.
+
+To enable optional AI enrichment, open the Vritthi popup -> **Settings**, choose a free/open-source or hosted preset (or any OpenAI-compatible URL), paste the exact model ID and key (optional for local Ollama/Pollinations), and click **Save & test**:
 
 | Provider | Base URL | Notes |
 |---|---|---|
+| **GitHub Models (free w/ PAT)** | `https://models.github.ai/inference` | Free with GitHub Personal Access Token |
+| **Hugging Face Inference** | `https://router.huggingface.co/v1` | Open-weight models (`Llama`, `DeepSeek`, `Qwen`, `Mistral`) |
+| **OpenRouter** | `https://openrouter.ai/api/v1` | Supports `:free` open-weight models and multi-provider routing |
+| **Groq** | `https://api.groq.com/openai/v1` | Free-tier fast open-weight inference |
+| **Pollinations AI** | `https://gen.pollinations.ai/v1` | Open OpenAI-compatible endpoint |
+| **Ollama (local / cloud)** | `http://localhost:11434/v1` or `https://ollama.com/v1` | Zero-key local open-source runner |
+| **vLLM / Local NIM** | `http://localhost:8000/v1` | Self-hosted open-source worker |
 | **NVIDIA NIM (hosted)** | `https://integrate.api.nvidia.com/v1` | Requires NVIDIA API key (`build.nvidia.com`) |
-| **NVIDIA NIM (self-hosted)** | `http://localhost:8000/v1` (or host IP/port) | API key optional depending on container setup |
 | **OpenAI** | `https://api.openai.com/v1` | Standard OpenAI Chat Completions |
-| **Groq** | `https://api.groq.com/openai/v1` | OpenAI-compatible high-speed endpoint |
-| **OpenRouter** | `https://openrouter.ai/api/v1` | Supports `:free` models and multi-provider routing |
-| **Ollama (local / cloud)** | `http://localhost:11434/v1` or `https://ollama.com/v1` | Placeholder key accepted locally; cloud requires key |
-| **vLLM** | `http://localhost:8000/v1` | API key required only if started with `--api-key` |
 | **Anthropic (stretch adapter)** | `https://api.anthropic.com/v1` | Uses native `POST /v1/messages` (`x-api-key` + `anthropic-version`) |
 
 ---
@@ -89,6 +93,7 @@ Docker Compose (local) and Fly.io (cloud) share the same `backend/Dockerfile`:
   fly ips allocate-v6
   ```
   - Active deployment verified for this workspace: `https://vritthi-ptk.fly.dev` (`/v1/health` passing). Set your own access token with `fly secrets set VRITTHI_TOKEN="<your-token>" -a vritthi-ptk`.
+- **Cloudflare Workers Free-Tier Cron & Relay (`workers/cloudflare/`):** Optional zero-cost edge cron worker (`0 */6 * * *`) that triggers `/v1/discover/run` even when Chrome is closed (`cd workers/cloudflare && npx wrangler login && npx wrangler secret put VRITTHI_TOKEN && npx wrangler deploy`).
 - **Free Instance Alternative (`render.yaml`):** Included for Render Blueprint deployment (note Render's free web plan uses ephemeral disk unless a paid disk is attached).
 
 ---

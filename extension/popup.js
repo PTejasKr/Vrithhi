@@ -434,6 +434,9 @@ $("save").addEventListener("click", async () => {
     autoCheckStartup: $("autoCheckStartup").checked,
     srcRemotive: $("srcRemotive").checked,
     srcHimalayas: $("srcHimalayas").checked,
+    srcArbeitnow: $("srcArbeitnow").checked,
+    srcJobicy: $("srcJobicy").checked,
+    srcHackernews: $("srcHackernews").checked,
     enrichWithAi: $("enrichWithAi").checked,
     emailConsent: $("emailConsent").checked,
   };
@@ -495,11 +498,9 @@ chrome.runtime.onMessage.addListener((msg) => {
   if (!saved.server) {
     $("server").value = "https://vritthi-ptk.fly.dev";
   }
-  if (saved.autoCheckStartup !== undefined) $("autoCheckStartup").checked = Boolean(saved.autoCheckStartup);
-  if (saved.srcRemotive !== undefined) $("srcRemotive").checked = Boolean(saved.srcRemotive);
-  if (saved.srcHimalayas !== undefined) $("srcHimalayas").checked = Boolean(saved.srcHimalayas);
-  if (saved.enrichWithAi !== undefined) $("enrichWithAi").checked = Boolean(saved.enrichWithAi);
-  if (saved.emailConsent !== undefined) $("emailConsent").checked = Boolean(saved.emailConsent);
+  for (const flag of BOOLEAN_SETTINGS) {
+    if (saved[flag] !== undefined && $(flag)) $(flag).checked = Boolean(saved[flag]);
+  }
   initCategoryFilterControls();
   await refresh();
 })();

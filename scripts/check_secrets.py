@@ -43,6 +43,7 @@ RELEASE_PATHS = (
 REPO_EXTRA_PATHS = (
     "standalone",
     "tests",
+    "workers",
     "execution",
     "directives",
     "task_list.md",

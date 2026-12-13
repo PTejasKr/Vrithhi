@@ -21,6 +21,9 @@ export const BOOLEAN_SETTINGS = [
   "autoCheckStartup",
   "srcRemotive",
   "srcHimalayas",
+  "srcArbeitnow",
+  "srcJobicy",
+  "srcHackernews",
   "enrichWithAi",
   "emailConsent",
 ];
@@ -81,6 +84,9 @@ export function buildDiscoverPayload(settings = {}) {
     query: String(settings.query || "").trim(),
     remotive: settings.srcRemotive !== false,
     himalayas: settings.srcHimalayas !== false,
+    arbeitnow: settings.srcArbeitnow !== false,
+    jobicy: settings.srcJobicy !== false,
+    hackernews: settings.srcHackernews !== false,
     greenhouse_tokens: splitCsv(settings.greenhouseTokens),
     lever_slugs: splitCsv(settings.leverSlugs),
     ashby_boards: splitCsv(settings.ashbyBoards),
@@ -104,6 +110,16 @@ export function computeUsageDisplay(usage) {
     };
   }
   const usedStr = usage.used.toLocaleString("en-US");
+  if (usage.llm_configured === false && usage.used === 0) {
+    return {
+      pct: 0,
+      barClass: "",
+      statusState: "ok",
+      statusText: "Ready (No-AI)",
+      usageText: "Deterministic mode active (0 AI tokens)",
+      warningNote: "",
+    };
+  }
   if (!usage.cap || usage.cap <= 0) {
     return {
       pct: 0,

@@ -44,7 +44,7 @@ def main() -> int:
         code = run([py, "-m", "pytest", "backend/tests", "-v"], env_extra={"PYTHONPATH": os.path.join(ROOT, "backend")})
         if code != 0:
             return code
-        code = run(["node", "--test", "tests/extension_popup.test.mjs"])
+        code = run(["node", "--test", "tests/extension_popup.test.mjs", "tests/cloudflare_worker.test.mjs"])
         if code != 0:
             return code
         return run([py, "scripts/check_secrets.py", "--all"])
