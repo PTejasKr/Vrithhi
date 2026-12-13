@@ -1,0 +1,17 @@
+.venv/
+.tmp/
+.env
+.git/
+.pytest_cache/
+__pycache__/
+*.pyc
+*.db
+*.sqlite
+data/
+standalone/
+extension/
+tests/
+docs/
+directives/
+execution/
+node_modules/

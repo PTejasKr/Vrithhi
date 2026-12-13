@@ -1,0 +1,79 @@
+{
+  "_fixture_note": "Recorded connector contract fixtures per Vritthi Section 15 and 19.4 — not live API assertions.",
+  "remotive": {
+    "jobs": [
+      {
+        "id": 9001,
+        "url": "https://remotive.com/remote-jobs/software-dev/junior-backend-engineer-9001",
+        "title": "Junior Backend Engineer (Python / FastAPI)",
+        "company_name": "KiteWorks Cloud",
+        "job_type": "full_time",
+        "publication_date": "2026-12-10T10:00:00",
+        "candidate_required_location": "Worldwide",
+        "salary": "$45,000 - $60,000 per year",
+        "description": "<p>Freshers welcome! 0-1 years experience with Python, FastAPI, PostgreSQL, and Docker. Remote worldwide.</p>"
+      }
+    ]
+  },
+  "himalayas": {
+    "jobs": [
+      {
+        "guid": "https://himalayas.app/companies/nimbus/jobs/frontend-intern",
+        "title": "Frontend Engineering Intern",
+        "companyName": "Nimbus Labs",
+        "excerpt": "Paid remote internship using React and TypeScript.",
+        "description": "<p>Summer internship for 2026 graduates. Build UI with React, TypeScript, and Git. Stipend $2,000/month. Apply at careers@nimbus.example.org</p>",
+        "employmentType": "Internship",
+        "minSalary": 24000,
+        "maxSalary": 24000,
+        "currency": "USD",
+        "salaryPeriod": "yearly",
+        "locationRestrictions": ["India", "Remote"],
+        "timezoneRestrictions": ["UTC+05:30"],
+        "pubDate": "2026-12-11T08:00:00Z",
+        "applicationLink": "https://nimbus.example.org/apply/intern"
+      }
+    ]
+  },
+  "greenhouse": {
+    "jobs": [
+      {
+        "id": 55101,
+        "title": "Graduate Trainee Engineer",
+        "absolute_url": "https://boards.greenhouse.io/acmedata/jobs/55101",
+        "updated_at": "2026-12-09T12:00:00Z",
+        "location": { "name": "Bengaluru, India (Hybrid)" },
+        "departments": [{ "name": "Platform Engineering" }],
+        "content": "&lt;p&gt;Campus hire Graduate Trainee program for 2026 batch. Skills: Java, SQL, Git.&lt;/p&gt;"
+      }
+    ]
+  },
+  "lever": [
+    {
+      "id": "lev-771",
+      "text": "Apprentice Software Developer",
+      "hostedUrl": "https://jobs.lever.co/orbit/lev-771",
+      "applyUrl": "https://jobs.lever.co/orbit/lev-771/apply",
+      "createdAt": 1796900000000,
+      "workplaceType": "remote",
+      "categories": { "location": "Remote", "team": "Core" },
+      "descriptionPlain": "Apprenticeship program for early-career developers. Experience preferred, not mandatory. Stack: JavaScript, Node.js, SQLite."
+    }
+  ],
+  "ashby": {
+    "jobs": [
+      {
+        "id": "ash-330",
+        "title": "Staff Systems Architect",
+        "jobUrl": "https://jobs.ashbyhq.com/verge/ash-330",
+        "applyUrl": "https://jobs.ashbyhq.com/verge/ash-330/application",
+        "publishedAt": "2026-12-08T09:00:00Z",
+        "isRemote": false,
+        "location": "San Francisco, USA",
+        "department": "Architecture",
+        "compensation": { "compensationTierSummary": "$210k - $250k" },
+        "descriptionPlain": "Minimum 8+ years experience in distributed systems, Kubernetes, Go, and AWS required."
+      }
+    ]
+  }
+}

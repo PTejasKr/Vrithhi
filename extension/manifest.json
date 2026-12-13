@@ -1,0 +1,38 @@
+{
+  "manifest_version": 3,
+  "name": "Vritthi",
+  "version": "0.4.0",
+  "description": "Set-and-forget job discovery on startup, Excel HR/deadline reports, and AI token budget guard.",
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Vritthi"
+  },
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "storage",
+    "alarms",
+    "downloads"
+  ],
+  "optional_permissions": [
+    "identity",
+    "identity.email"
+  ],
+  "host_permissions": [
+    "http://localhost/*",
+    "http://127.0.0.1/*"
+  ],
+  "optional_host_permissions": [
+    "https://*/*"
+  ]
+}

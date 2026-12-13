@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Vritthi Workspace</title>
+  <link rel="stylesheet" href="shared.css" />
+  <style>
+    body {
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+    }
+    .topbar {
+      background: var(--bg-card);
+      border-bottom: 1px solid var(--border-hairline);
+      padding: 10px 12px 0 12px;
+      position: sticky;
+      top: 0;
+      z-index: 10;
+    }
+    .nav-tabs {
+      display: flex;
+      gap: 2px;
+      margin-top: 8px;
+      overflow-x: auto;
+    }
+    .nav-tab {
+      border: none;
+      background: transparent;
+      padding: 7px 10px;
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--ink-secondary);
+      border-bottom: 2px solid transparent;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .nav-tab:hover {
+      color: var(--ink-primary);
+    }
+    .nav-tab[aria-selected="true"] {
+      color: var(--accent-navy);
+      border-bottom-color: var(--accent-navy);
+      font-weight: 600;
+    }
+    .workspace-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 12px;
+    }
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+    }
+    .kpi-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-hairline);
+      border-radius: 6px;
+      padding: 10px;
+    }
+    .kpi-val {
+      font-size: 20px;
+      font-weight: 700;
+      color: var(--accent-navy);
+    }
+    .job-desc-box {
+      white-space: pre-wrap;
+      font-size: 12px;
+      background: var(--bg-well);
+      border: 1px solid var(--border-hairline);
+      border-radius: 5px;
+      padding: 10px;
+      max-height: 280px;
+      overflow-y: auto;
+    }
+    .compare-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+      background: var(--bg-card);
+    }
+    .compare-table th,
+    .compare-table td {
+      border: 1px solid var(--border-hairline);
+      padding: 6px 8px;
+      text-align: left;
+      vertical-align: top;
+    }
+    .compare-table th {
+      background: var(--bg-well);
+      font-weight: 600;
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="between">
+      <div class="row" style="gap: 8px;">
+        <img src="../icons/icon32.png" alt="Vritthi" style="width:20px;height:20px;" />
+        <h1 class="serif-title" style="font-size: 16px;">Vritthi</h1>
+      </div>
+      <div class="row" style="gap: 6px;">
+        <select id="activeProfileSelect" aria-label="Active User Profile" style="width: auto; max-width: 150px; padding: 3px 6px; font-size: 11px;"></select>
+        <button id="headerCaptureBtn" class="btn btn-primary btn-sm">Capture Tab</button>
+      </div>
+    </div>
+    <nav class="nav-tabs" role="tablist" aria-label="Vritthi sections">
+      <button class="nav-tab" role="tab" data-tab="overview" aria-selected="true">Overview</button>
+      <button class="nav-tab" role="tab" data-tab="jobs" aria-selected="false">Jobs</button>
+      <button class="nav-tab" role="tab" data-tab="contacts" aria-selected="false">Contacts</button>
+      <button class="nav-tab" role="tab" data-tab="social" aria-selected="false">Social</button>
+      <button class="nav-tab" role="tab" data-tab="tracker" aria-selected="false">Tracker &amp; Outreach</button>
+      <button class="nav-tab" role="tab" data-tab="reports" aria-selected="false">Reports</button>
+      <button class="nav-tab" role="tab" data-tab="settings" aria-selected="false">Settings</button>
+    </nav>
+  </header>
+
+  <main class="workspace-body">
+    <div id="globalNotice" style="margin-bottom: 10px;"></div>
+    <div id="viewRoot" class="stack"></div>
+  </main>
+
+  <script type="module" src="sidepanel.js"></script>
+</body>
+</html>

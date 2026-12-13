@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Vritthi — Capture & Score</title>
+  <link rel="stylesheet" href="shared.css" />
+  <style>
+    body {
+      width: 380px;
+      min-height: 360px;
+      padding: 12px;
+    }
+    .popup-header {
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--border-hairline);
+      margin-bottom: 10px;
+    }
+    .brand-mark {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .brand-mark img {
+      width: 22px;
+      height: 22px;
+    }
+    .brand-title {
+      font-size: 16px;
+      font-weight: 700;
+    }
+    .score-grid {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 4px;
+      margin-top: 8px;
+    }
+    .score-mini {
+      background: var(--bg-well);
+      border: 1px solid var(--border-hairline);
+      border-radius: 4px;
+      padding: 4px;
+      text-align: center;
+    }
+    .score-mini-val {
+      font-size: 13px;
+      font-weight: 700;
+      display: block;
+    }
+    .score-mini-lbl {
+      font-size: 10px;
+      color: var(--ink-muted);
+    }
+  </style>
+</head>
+<body>
+  <header class="popup-header between">
+    <div class="brand-mark">
+      <img src="../icons/icon32.png" alt="Vritthi" />
+      <div>
+        <div class="brand-title serif-title">Vritthi</div>
+        <div id="profilePill" class="muted" style="font-size: 11px;">Loading profile…</div>
+      </div>
+    </div>
+    <button id="openPanelBtn" class="btn btn-primary btn-sm" title="Open full Vritthi Side Panel">Open Workspace</button>
+  </header>
+
+  <main class="stack">
+    <section id="tabContext" class="well">
+      <div class="between">
+        <strong id="tabHost" style="font-size: 12px;">Checking active tab…</strong>
+        <span id="policyBadge" class="badge badge-neutral">Tier 4</span>
+      </div>
+      <div id="tabHint" class="muted" style="font-size: 11px; margin-top: 3px;"></div>
+    </section>
+
+    <section class="row" style="gap: 6px;">
+      <button id="captureJobBtn" class="btn btn-primary" style="flex: 1;">Capture Job</button>
+      <button id="captureSocialBtn" class="btn">Social Post</button>
+      <button id="captureContactsBtn" class="btn">Contacts</button>
+    </section>
+
+    <div id="feedbackArea"></div>
+    <div id="resultArea"></div>
+  </main>
+
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

@@ -1,0 +1,18 @@
+# Optional Render Blueprint (free-tier web service alternative; note free tier disk is ephemeral unless attached)
+services:
+  - type: web
+    name: vritthi-api
+    runtime: docker
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: .
+    plan: free
+    healthCheckPath: /v1/health
+    envVars:
+      - key: VRITTHI_DB
+        value: /tmp/vritthi.db
+      - key: VRITTHI_TOKEN
+        generateValue: true
+      - key: ENCRYPTION_KEY
+        sync: false
+      - key: CORS_ALLOW_CHROME_EXTENSIONS
+        value: "true"
