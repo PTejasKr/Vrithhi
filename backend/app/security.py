@@ -59,6 +59,24 @@ def sanitize_header_value(value: str | None, max_len: int = 256) -> str | None:
     return clean[:max_len] if clean else None
 
 
+def validate_report_destination(value: str | None) -> str | None:
+    """Validates optional email address or safe outbound HTTP(S) webhook URL."""
+    if value is None or not str(value).strip():
+        return None
+    clean = str(value).strip()
+    if any(ch in clean for ch in ("\r", "\n", "\x00")):
+        raise ValueError("Destination contains invalid control characters.")
+    if "@" in clean and not clean.startswith(("http://", "https://")):
+        if not is_valid_email(clean):
+            raise ValueError("Destination email address is malformed.")
+        return clean
+    allow_local = (
+        not is_cloud_deployment()
+        and os.environ.get("VRITTHI_ALLOW_LOCAL_WEBHOOKS", "").lower() == "true"
+    )
+    return validate_outbound_url(clean, allow_private_loopback=allow_local, resolve_dns=False)
+
+
 def redact_secrets(value: str) -> str:
     """Masks bearer tokens and common provider/cloud API key prefixes in logs or messages."""
     if not value:

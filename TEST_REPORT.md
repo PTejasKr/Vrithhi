@@ -8,7 +8,7 @@
 
 ## 1. Automated Mocked & Unit Tests (Passed)
 
-### 1.1 Backend Suite (`pytest backend/tests -v`) — 29/29 Passed
+### 1.1 Backend Suite (`pytest backend/tests -v`) — 31/31 Passed
 
 | Test File | Test Name | Mode | Status |
 |---|---|---|---|
@@ -16,7 +16,8 @@
 | `backend/tests/test_discovery_excel_delivery.py` | `test_excel_report_contains_required_columns_hyperlinks_and_overflow_archive` | Unit (`openpyxl`) | **PASSED** |
 | `backend/tests/test_discovery_excel_delivery.py` | `test_smart_delivery_auto_detects_email_vs_webhook` | Mocked HTTP (`MockTransport`) | **PASSED** |
 | `backend/tests/test_discovery_excel_delivery.py` | `test_open_source_public_workers_arbeitnow_jobicy_and_hn_jobs` | Mocked HTTP (`MockTransport`) | **PASSED** |
-| `backend/tests/test_discovery_excel_delivery.py` | `test_capture_works_deterministically_without_llm_key` | FastAPI `TestClient` (Zero-Key) | **PASSED** |
+| `backend/tests/test_discovery_excel_delivery.py` | `test_capture_works_deterministically_without_llm_key` | FastAPI `TestClient` (Zero-Key + URL Dedup) | **PASSED** |
+| `backend/tests/test_discovery_excel_delivery.py` | `test_discover_run_caps_ai_enrichment_batch_without_dropping_jobs` | FastAPI `TestClient` + Mocked Connectors/LLM | **PASSED** |
 | `backend/tests/test_discovery_excel_delivery.py` | `test_discover_run_deduplicates_and_generates_excel_and_delivers` | FastAPI `TestClient` + Mocked Connectors | **PASSED** |
 | `backend/tests/test_discovery_excel_delivery.py` | `test_classify_role_category_covers_core_disciplines` | Unit | **PASSED** |
 | `backend/tests/test_discovery_excel_delivery.py` | `test_recent_captures_24h_filter_and_api_endpoint` | SQLite + FastAPI `TestClient` | **PASSED** |
@@ -28,6 +29,7 @@
 | `backend/tests/test_security_and_store.py` | `test_ssrf_url_validation_and_placeholder_token_rejection` | Unit (SSRF / Auth) | **PASSED** |
 | `backend/tests/test_security_and_store.py` | `test_excel_formula_injection_and_connector_slug_sanitization` | Unit (`openpyxl` / Connectors) | **PASSED** |
 | `backend/tests/test_security_and_store.py` | `test_rate_limit_applies_before_auth_failure_and_sets_security_headers` | FastAPI `TestClient` | **PASSED** |
+| `backend/tests/test_security_and_store.py` | `test_save_provider_preserves_existing_key_on_blank_update_and_validates_destination` | Unit / SQLite / FastAPI `TestClient` | **PASSED** |
 | `backend/tests/test_ledger_and_alerts.py` | `test_ledger_records_prompt_completion_total_and_month_rollover` | Unit / SQLite | **PASSED** |
 | `backend/tests/test_ledger_and_alerts.py` | `test_budget_guard_refuses_before_overspend_at_100_percent` | Unit / SQLite | **PASSED** |
 | `backend/tests/test_ledger_and_alerts.py` | `test_threshold_alerts_fire_once_per_month_and_resend_headers` | Mocked Resend HTTP (`MockTransport`) | **PASSED** |

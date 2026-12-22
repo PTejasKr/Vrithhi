@@ -194,3 +194,32 @@ def test_rate_limit_applies_before_auth_failure_and_sets_security_headers(monkey
             assert r3.status_code == 429
 
 
+def test_save_provider_preserves_existing_key_on_blank_update_and_validates_destination(isolated_db):
+    from fastapi.testclient import TestClient
+    from app import main
+
+    secret_key = "sk-test-preserved-key-999999"
+    store.save_provider("https://api.openai.com/v1", "gpt-4o-mini", secret_key, monthly_token_cap=1000)
+    assert store.has_saved_api_key(store.get_provider()) is True
+
+    # Updating cap on same base_url with blank api_key preserves the encrypted key
+    store.save_provider("https://api.openai.com/v1", "gpt-4o", "", monthly_token_cap=5000)
+    prov = store.get_provider()
+    assert prov["monthly_token_cap"] == 5000
+    assert store.get_api_key(prov) == secret_key
+
+    # Switching base_url with blank api_key clears it (e.g. local Ollama)
+    store.save_provider("http://localhost:11434/v1", "llama3.2", "", monthly_token_cap=0)
+    assert store.has_saved_api_key(store.get_provider()) is False
+
+    security.rate_limiter.reset()
+    with TestClient(main.app) as client:
+        headers = {"X-Vritthi-Token": "secret-access-token-123"}
+        bad_dest = client.post(
+            "/v1/settings/delivery",
+            headers=headers,
+            json={"report_destination": "not-an-email-or-url", "discovery_config": {}},
+        )
+        assert bad_dest.status_code == 422
+
+

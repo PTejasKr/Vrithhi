@@ -211,6 +211,8 @@ def extract_structured_deterministic(
     structured_postings: list[dict[str, Any]],
     source_url: str,
     hints: dict[str, Any],
+    *,
+    assume_job_listing: bool = False,
 ) -> dict[str, Any]:
     """
     Zero-key deterministic job parser matching JOB_EXTRACTION_SCHEMA.
@@ -220,7 +222,11 @@ def extract_structured_deterministic(
     lines = [ln.strip() for ln in (full_text or "").splitlines() if ln.strip()]
     first_line = lines[0][:140] if lines else ""
 
-    looks_like_job = bool(structured_postings) or len(_JOB_SIGNAL_RE.findall(full_text[:4000])) >= 2
+    looks_like_job = (
+        assume_job_listing
+        or bool(structured_postings)
+        or len(_JOB_SIGNAL_RE.findall(full_text[:4000])) >= 2
+    )
     if not looks_like_job:
         return {
             "title": "unknown",

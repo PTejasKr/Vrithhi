@@ -217,11 +217,27 @@ async function refreshScreenPermissionBadge() {
     const hasOrigin = chrome.permissions?.contains
       ? await chrome.permissions.contains({ origins: [originPattern] })
       : true;
-    badge.className = hasOrigin ? "status-pill ok" : "status-pill warn";
+    badge.className = "status-pill ok";
     badge.textContent = hasOrigin ? "Permitted" : "ActiveTab Ready";
   } catch {
-    badge.className = "status-pill";
+    badge.className = "status-pill ok";
     badge.textContent = "ActiveTab Ready";
+  }
+}
+
+async function syncServerInputsIfNeeded() {
+  const saved = await chrome.storage.local.get(["server", "token"]);
+  const draftServer = $("server").value.trim();
+  const draftToken = $("token").value.trim();
+  const updates = {};
+  if (draftServer && (!saved.server || draftServer !== saved.server)) updates.server = draftServer;
+  if (draftToken && (!saved.token || draftToken !== saved.token)) updates.token = draftToken;
+  if (Object.keys(updates).length > 0) {
+    await chrome.storage.local.set(updates);
+  }
+  const activeServer = updates.server || saved.server || draftServer;
+  if (activeServer) {
+    await ensureServerOriginPermission(activeServer);
   }
 }
 
@@ -251,6 +267,9 @@ async function refresh() {
   try {
     const usage = await apiRequest(chrome.storage.local, "/v1/usage");
     renderUsage(usage);
+    if (usage.has_api_key) {
+      $("apikey").placeholder = "saved on server (leave blank to keep)";
+    }
     await refreshRecents({ silent: true });
   } catch (err) {
     setStatus(err.status === 401 ? "bad" : "", err.status === 401 ? "Invalid token" : "Not connected");
@@ -336,18 +355,28 @@ $("capture").addEventListener("click", async () => {
   $("capture").disabled = true;
   setStatus("", "Reading screen…");
   try {
+    await syncServerInputsIfNeeded();
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     if (!tab?.id || !tab.url || !/^https?:\/\//i.test(tab.url)) {
       throw new Error("Open a web page (http:// or https://) before capturing.");
     }
-    const [{ result: page }] = await chrome.scripting.executeScript({
-      target: { tabId: tab.id },
-      func: () => ({
-        url: location.href,
-        html: document.documentElement.outerHTML.slice(0, 2500000),
-        text: (document.body?.innerText || "").slice(0, 450000),
-      }),
-    });
+    let page;
+    try {
+      const [{ result }] = await chrome.scripting.executeScript({
+        target: { tabId: tab.id },
+        func: () => ({
+          url: location.href,
+          html: document.documentElement.outerHTML.slice(0, 2500000),
+          text: (document.body?.innerText || "").slice(0, 450000),
+        }),
+      });
+      page = result;
+    } catch {
+      throw new Error("Cannot read this tab (restricted Chrome page or PDF). Open a regular job webpage.");
+    }
+    if (!page || (!page.html && !page.text)) {
+      throw new Error("Page has no readable content yet. Wait for it to finish loading and retry.");
+    }
     setStatus("", "Analyzing…");
     const response = await apiRequest(chrome.storage.local, "/v1/capture", {
       method: "POST",
@@ -374,6 +403,7 @@ $("checkJobs").addEventListener("click", async () => {
   $("checkJobs").disabled = true;
   setAutoNotice("Checking jobs & mailing Excel links…");
   try {
+    await syncServerInputsIfNeeded();
     await chrome.storage.local.set({
       reportDestination: $("reportDestination").value.trim(),
       emailConsent: $("emailConsent").checked,
@@ -396,6 +426,7 @@ $("downloadXlsx").addEventListener("click", async () => {
   showError("");
   $("downloadXlsx").disabled = true;
   try {
+    await syncServerInputsIfNeeded();
     const res = await chrome.runtime.sendMessage({ type: "VRITTHI_DOWNLOAD_XLSX" });
     if (!res?.ok) throw new Error(res?.error || "Excel download failed.");
     setAutoNotice(`Downloaded ${res.data.filename}`, true);
@@ -428,7 +459,7 @@ $("deliverNow").addEventListener("click", async () => {
   }
 });
 
-$("save").addEventListener("click", async () => {
+async function saveAllSettings() {
   const values = Object.fromEntries(SETTINGS_FIELDS.map((f) => [f, $(f).value.trim()]));
   const booleans = {
     autoCheckStartup: $("autoCheckStartup").checked,
@@ -440,23 +471,43 @@ $("save").addEventListener("click", async () => {
     enrichWithAi: $("enrichWithAi").checked,
     emailConsent: $("emailConsent").checked,
   };
+  await ensureServerOriginPermission(values.server);
+  const { testRes, deliveryOnly } = await saveSettingsAndTest({
+    storageApi: chrome.storage.local,
+    values,
+    booleans,
+    apiKey: $("apikey").value,
+  });
+  $("apikey").value = "";
+  updateEmailPermissionBadge();
+  if (testRes?.usage) renderUsage(testRes.usage);
+  else await refresh();
+  if (deliveryOnly) {
+    setAutoNotice("Connected & saved settings (deterministic zero-key mode active).", true);
+  }
+}
+
+$("quickConnectBtn").addEventListener("click", async () => {
+  $("quickConnectBtn").disabled = true;
+  showError("");
+  try {
+    await saveAllSettings();
+  } catch (err) {
+    showError(err.message);
+    setStatus("bad", err.status === 401 ? "Invalid token" : "Setup failed");
+  } finally {
+    $("quickConnectBtn").disabled = false;
+  }
+});
+
+$("save").addEventListener("click", async () => {
   $("save").disabled = true;
   showError("");
   try {
-    await ensureServerOriginPermission(values.server);
-    const { testRes } = await saveSettingsAndTest({
-      storageApi: chrome.storage.local,
-      values,
-      booleans,
-      apiKey: $("apikey").value,
-    });
-    $("apikey").value = "";
-    updateEmailPermissionBadge();
-    if (testRes?.usage) renderUsage(testRes.usage);
-    else await refresh();
+    await saveAllSettings();
   } catch (err) {
     showError(err.message);
-    setStatus("bad", "Setup failed");
+    setStatus("bad", err.status === 401 ? "Invalid token" : "Setup failed");
   } finally {
     $("save").disabled = false;
   }

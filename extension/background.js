@@ -62,7 +62,11 @@ export async function runAutoDiscovery({ reason = "manual" } = {}) {
       usage: res.usage || null,
       message:
         `Checked ${res.fetched_count ?? 0} job(s): ${res.new_count ?? 0} new, ${res.duplicate_count ?? 0} duplicate(s)` +
-        (res.delivery?.sent ? ` • Mailed .xlsx (${res.delivery.delivery_mode})` : ""),
+        (res.delivery?.sent
+          ? ` • Mailed .xlsx (${res.delivery.delivery_mode})`
+          : !emailPermitted && (res.new_count ?? 0) > 0
+            ? " • Add email above to auto-mail"
+            : ""),
     };
     await chrome.storage.local.set({ lastAutoRun: summary });
     chrome.runtime.sendMessage({ type: "VRITTHI_AUTO_UPDATED", data: summary }).catch(() => {});
@@ -87,9 +91,20 @@ export async function downloadExcelFile() {
     throw new Error("Open Settings and enter Server URL and Access token.");
   }
   const cleanServer = normalizeSafeServerUrl(saved.server);
-  const res = await fetch(`${cleanServer}/v1/report/xlsx`, {
-    headers: { "X-Vritthi-Token": saved.token },
-  });
+  let res;
+  for (let attempt = 0; attempt <= 2; attempt += 1) {
+    res = await fetch(`${cleanServer}/v1/report/xlsx`, {
+      headers: { "X-Vritthi-Token": saved.token },
+      ...(typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function"
+        ? { signal: AbortSignal.timeout(45000) }
+        : {}),
+    });
+    if ((res.status === 503 || res.status === 504) && attempt < 2) {
+      await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)));
+      continue;
+    }
+    break;
+  }
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
     throw new Error(body?.detail || `Failed to download Excel report (HTTP ${res.status})`);

@@ -35,11 +35,24 @@ test("triggerBackendDiscovery sends open-source worker flags and X-Vritthi-Token
   assert.match(calls[0].body.idempotency_key, /^cf_cron_\d{4}-\d{2}-\d{2}$/);
 });
 
-test("worker fetch enforces auth on POST /trigger", async () => {
+test("worker fetch enforces auth on POST /trigger and retries 503 cold wakeups", async () => {
   const unauth = await worker.fetch(
     new Request("https://worker.example.com/trigger", { method: "POST" }),
     { VRITTHI_TOKEN: "expected-secret-token" }
   );
   assert.equal(unauth.status, 401);
   assert.equal(unauth.headers.get("x-content-type-options"), "nosniff");
+
+  let attempts = 0;
+  const res = await triggerBackendDiscovery(
+    { VRITTHI_API_URL: "https://vritthi-ptk.fly.dev", VRITTHI_TOKEN: "tok" },
+    { reason: "cron", retryDelayMs: 0 },
+    async () => {
+      attempts += 1;
+      if (attempts === 1) return new Response("waking", { status: 503 });
+      return new Response(JSON.stringify({ fetched_count: 5, new_count: 2, duplicate_count: 3 }), { status: 200 });
+    }
+  );
+  assert.equal(attempts, 2);
+  assert.equal(res.new_count, 2);
 });

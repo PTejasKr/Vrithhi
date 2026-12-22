@@ -434,3 +434,90 @@ def test_capture_works_deterministically_without_llm_key(monkeypatch):
             assert blog_res.status_code == 200
             assert blog_res.json()["is_listing"] is False
             assert blog_res.json()["structured_status"] == "deterministic_only"
+
+            # Re-capturing the exact same URL (even with #fragment) deduplicates in place
+            dup_res = client.post(
+                "/v1/capture",
+                headers=headers,
+                json={
+                    "url": "https://acme.example.org/careers/intern#apply",
+                    "text": "Junior Python Engineer at Acme Corp\nRemote, Full-time\nResponsibilities: Build FastAPI, Docker, and SQL APIs. Freshers welcome.",
+                },
+            )
+            assert dup_res.status_code == 200
+            assert dup_res.json()["capture_id"] == body["capture_id"]
+            assert dup_res.json()["deduplicated"] is True
+
+
+def test_discover_run_caps_ai_enrichment_batch_without_dropping_jobs(monkeypatch):
+    key = Fernet.generate_key().decode("utf-8")
+    with tempfile.TemporaryDirectory() as tmp:
+        monkeypatch.setenv("VRITTHI_DB", os.path.join(tmp, "cap_ai.db"))
+        monkeypatch.setenv("ENCRYPTION_KEY", key)
+        monkeypatch.setenv("VRITTHI_TOKEN", "cap-ai-token")
+        monkeypatch.setenv("MAX_AI_ENRICH_PER_DISCOVER", "1")
+        security.rate_limiter.reset()
+
+        async def mock_discover(_cfg, **_kw):
+            return (
+                [
+                    {
+                        "source_id": "arbeitnow",
+                        "external_id": f"job-{i}",
+                        "url": f"https://www.arbeitnow.com/jobs/{i}",
+                        "apply_url": f"https://www.arbeitnow.com/jobs/{i}",
+                        "title": f"Python Developer {i}",
+                        "company": "OpenCorp",
+                        "location": "Remote",
+                        "employment_type": "Full-time",
+                        "date_posted": "2026-12-12",
+                        "apply_by_date": None,
+                        "html": "<p>Build FastAPI and PostgreSQL services. Freshers welcome.</p>",
+                        "is_official_company_source": False,
+                    }
+                    for i in (1, 2, 3)
+                ],
+                [{"source": "arbeitnow", "ok": True, "count": 3, "error": None}],
+            )
+
+        ai_calls = 0
+
+        async def mock_extract_ai(_slice):
+            nonlocal ai_calls
+            ai_calls += 1
+            return {
+                "structured": {
+                    "title": "Python Developer 1",
+                    "company": "OpenCorp",
+                    "location": "Remote",
+                    "remote": "yes",
+                    "employment_type": "Full-time",
+                    "experience_min_years": 0,
+                    "fresher_accepted": "yes",
+                    "required_skills": ["Python"],
+                    "application_instructions": None,
+                    "summary": "AI enriched summary.",
+                },
+                "structured_status": "ok",
+                "structured_error": None,
+                "raw_model_output": None,
+            }
+
+        monkeypatch.setattr(connectors, "discover_from_config", mock_discover)
+        monkeypatch.setattr(main.llm, "extract_structured_with_retry", mock_extract_ai)
+
+        with TestClient(main.app) as client:
+            headers = {"X-Vritthi-Token": "cap-ai-token"}
+            client.post(
+                "/v1/setup",
+                headers=headers,
+                json={"base_url": "https://api.openai.com/v1", "chat_model": "gpt-4o-mini", "api_key": "sk-test-placeholder-123456"},
+            )
+            res = client.post("/v1/discover/run", headers=headers, json={"enrich_with_ai": True, "auto_deliver": False})
+            assert res.status_code == 200
+            data = res.json()
+            assert data["new_count"] == 3
+            assert ai_calls == 1
+            saved_rows = client.get("/v1/captures?limit=10", headers=headers).json()["items"]
+            assert len(saved_rows) == 3
+            assert any("FastAPI" in (r["structured"] or {}).get("required_skills", []) for r in saved_rows if r["structured_status"] == "deterministic_only")

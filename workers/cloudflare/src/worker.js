@@ -46,7 +46,11 @@ export function normalizeBackendBase(rawUrl) {
   return parsed.origin + parsed.pathname.replace(/\/$/, "");
 }
 
-export async function triggerBackendDiscovery(env, { reason = "cron" } = {}, fetchImpl = fetch) {
+export async function triggerBackendDiscovery(
+  env,
+  { reason = "cron", retryDelayMs = 2000 } = {},
+  fetchImpl = fetch
+) {
   if (!env?.VRITTHI_TOKEN) {
     throw new Error("VRITTHI_TOKEN secret is not set on Cloudflare Worker.");
   }
@@ -67,15 +71,23 @@ export async function triggerBackendDiscovery(env, { reason = "cron" } = {}, fet
     idempotency_key: reason === "cron" ? `cf_cron_${today}` : null,
   };
 
-  const res = await fetchImpl(`${baseUrl}/v1/discover/run`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "X-Vritthi-Token": env.VRITTHI_TOKEN,
-      "User-Agent": "vritthi-cloudflare-worker/0.4.0",
-    },
-    body: JSON.stringify(payload),
-  });
+  let res;
+  for (let attempt = 0; attempt <= 1; attempt += 1) {
+    res = await fetchImpl(`${baseUrl}/v1/discover/run`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Vritthi-Token": env.VRITTHI_TOKEN,
+        "User-Agent": "vritthi-cloudflare-worker/0.4.0",
+      },
+      body: JSON.stringify(payload),
+    });
+    if ((res.status === 502 || res.status === 503 || res.status === 504) && attempt === 0) {
+      await new Promise((r) => setTimeout(r, retryDelayMs));
+      continue;
+    }
+    break;
+  }
 
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {

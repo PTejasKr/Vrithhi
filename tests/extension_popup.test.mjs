@@ -134,6 +134,32 @@ test("apiRequest maps offline, 401, 402, and 502 into clear user messages", asyn
     () => apiRequest(insecureStorage, "/v1/usage", {}, async () => new Response("{}")),
     /Refusing insecure HTTP server URL/
   );
+
+  // Cold-start 503 wakeup automatically retries and succeeds
+  let coldAttempts = 0;
+  const coldOk = await apiRequest(
+    storage,
+    "/v1/usage",
+    { retryDelayMs: 0 },
+    async () => {
+      coldAttempts += 1;
+      if (coldAttempts === 1) return new Response("waking", { status: 503 });
+      return new Response(JSON.stringify({ used: 0, cap: 0, llm_configured: false }), { status: 200 });
+    }
+  );
+  assert.equal(coldAttempts, 2);
+  assert.equal(coldOk.llm_configured, false);
+
+  // Half-filled AI base URL without model ID throws clear validation error
+  await assert.rejects(
+    () =>
+      saveSettingsAndTest({
+        storageApi: makeMemoryStorage(),
+        values: { server: "http://localhost:8000", token: "tok", base: "https://api.openai.com/v1", model: "" },
+        fetchImpl: async () => new Response("{}"),
+      }),
+    /Enter both Provider base URL and Chat model ID/
+  );
 });
 
 test("popup HTML removes Vritthi naming text and puts book-with-gear capsule at bottom end", () => {

@@ -221,8 +221,15 @@ export function normalizeSafeServerUrl(rawUrl) {
   return parsed.origin + parsed.pathname.replace(/\/$/, "");
 }
 
+const RETRYABLE_WAKE_STATUSES = new Set([503, 504]);
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 /**
- * Performs an authenticated JSON request against the configured Vritthi backend.
+ * Performs an authenticated JSON request against the configured Vritthi backend,
+ * automatically retrying cold-start 503/504 wakeups and timeouts.
  */
 export async function apiRequest(storageApi, path, opts = {}, fetchImpl = fetch) {
   const settings = await storageApi.get(["server", "token"]);
@@ -230,23 +237,51 @@ export async function apiRequest(storageApi, path, opts = {}, fetchImpl = fetch)
     throw new Error("Open Settings (gear icon) and enter Server URL and Access token.");
   }
   const cleanServer = normalizeSafeServerUrl(settings.server);
+  const maxRetries = Number.isInteger(opts.retries) ? opts.retries : 2;
+  const baseDelayMs = typeof opts.retryDelayMs === "number" ? opts.retryDelayMs : 1500;
+  const fetchOpts = { ...opts };
+  delete fetchOpts.retries;
+  delete fetchOpts.retryDelayMs;
+
   let res;
-  try {
-    res = await fetchImpl(cleanServer + path, {
-      ...opts,
-      headers: {
-        "Content-Type": "application/json",
-        "X-Vritthi-Token": settings.token,
-        ...(opts.headers || {}),
-      },
-    });
-  } catch (networkErr) {
-    if (networkErr instanceof TypeError || /fetch|network|econnrefused/i.test(String(networkErr?.message || ""))) {
-      const err = new Error(formatApiError(0, null, cleanServer));
-      err.status = 0;
-      throw err;
+  for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
+    try {
+      const signal =
+        fetchOpts.signal ||
+        (typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function"
+          ? AbortSignal.timeout(45000)
+          : undefined);
+      res = await fetchImpl(cleanServer + path, {
+        ...fetchOpts,
+        ...(signal ? { signal } : {}),
+        headers: {
+          "Content-Type": "application/json",
+          "X-Vritthi-Token": settings.token,
+          ...(fetchOpts.headers || {}),
+        },
+      });
+      if (RETRYABLE_WAKE_STATUSES.has(res.status) && attempt < maxRetries) {
+        await sleep(baseDelayMs * (attempt + 1));
+        continue;
+      }
+      break;
+    } catch (networkErr) {
+      const isTimeout = networkErr?.name === "TimeoutError" || networkErr?.name === "AbortError";
+      if (isTimeout && attempt < maxRetries) {
+        await sleep(baseDelayMs * (attempt + 1));
+        continue;
+      }
+      if (
+        isTimeout ||
+        networkErr instanceof TypeError ||
+        /fetch|network|econnrefused/i.test(String(networkErr?.message || ""))
+      ) {
+        const err = new Error(formatApiError(0, null, cleanServer));
+        err.status = 0;
+        throw err;
+      }
+      throw networkErr;
     }
-    throw networkErr;
   }
 
   const body = await res.json().catch(() => ({}));
@@ -287,6 +322,10 @@ export async function saveSettingsAndTest({ storageApi, values, booleans = {}, a
 
   const discoveryConfig = buildDiscoverPayload(toPersist);
   const reportDestination = toPersist.emailConsent ? (toPersist.reportDestination || null) : null;
+
+  if (Boolean(toPersist.base) !== Boolean(toPersist.model)) {
+    throw new Error("Enter both Provider base URL and Chat model ID to enable AI, or clear both for zero-key mode.");
+  }
 
   if (toPersist.base && toPersist.model) {
     const adapterType = toPersist.base.toLowerCase().includes("api.anthropic.com")

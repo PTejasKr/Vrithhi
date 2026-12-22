@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
+import logging
 import os
 from contextlib import asynccontextmanager
 from typing import Any, Literal
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlsplit, urlunsplit
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
@@ -15,10 +17,15 @@ from pydantic import BaseModel, Field, field_validator
 
 from . import alerts, connectors, excel_report, extract, ledger, llm, security, store
 
+logger = logging.getLogger("vritthi.api")
+
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     store.init_db()
+    tok = os.environ.get("VRITTHI_TOKEN", "").strip()
+    if not tok or tok in security.PLACEHOLDER_TOKENS:
+        logger.warning("VRITTHI_TOKEN is missing or set to placeholder; protected API endpoints will return 401.")
     yield
 
 
@@ -77,10 +84,20 @@ class SetupRequest(BaseModel):
             raise ValueError("alert_email must be a valid email address")
         return v.strip()
 
+    @field_validator("report_destination")
+    @classmethod
+    def validate_setup_dest(cls, v: str | None) -> str | None:
+        return security.validate_report_destination(v)
+
 
 class DeliverySettingsRequest(BaseModel):
     report_destination: str | None = Field(default=None, max_length=500)
     discovery_config: dict[str, Any] = Field(default_factory=dict)
+
+    @field_validator("report_destination")
+    @classmethod
+    def validate_delivery_dest(cls, v: str | None) -> str | None:
+        return security.validate_report_destination(v)
 
 
 class CaptureRequest(BaseModel):
@@ -119,6 +136,11 @@ class DiscoverRunRequest(BaseModel):
 class DeliverReportRequest(BaseModel):
     destination: str | None = Field(default=None, max_length=500)
     unsent_only: bool = False
+
+    @field_validator("destination")
+    @classmethod
+    def validate_deliver_dest(cls, v: str | None) -> str | None:
+        return security.validate_report_destination(v)
 
 
 @app.exception_handler(ledger.BudgetExceeded)
@@ -170,7 +192,13 @@ def health() -> dict[str, object]:
         configured = store.has_configured_llm(store.get_provider())
     except Exception:
         configured = False
-    return {"ok": True, "version": "0.4.0", "configured": configured}
+    return {
+        "ok": True,
+        "version": "0.4.0",
+        "configured": configured,
+        "mode": "ai" if configured else "deterministic",
+        "sources_ready": ["remotive", "himalayas", "arbeitnow", "jobicy", "hackernews"],
+    }
 
 
 @app.post("/v1/setup", dependencies=_AUTH_DEPS)
@@ -217,6 +245,7 @@ def usage() -> dict[str, object]:
     summary = ledger.usage_summary()
     provider = store.get_provider() or {}
     summary["llm_configured"] = store.has_configured_llm(provider)
+    summary["has_api_key"] = store.has_saved_api_key(provider)
     summary["report_destination"] = provider.get("report_destination")
     summary["discovery_config"] = provider.get("discovery_config") or {}
     summary["last_digest"] = store.get_last_digest_log()
@@ -268,6 +297,11 @@ async def capture(body: CaptureRequest) -> dict[str, object]:
     )
     role_category = extract.classify_role_category(resolved_title, extracted["page_text"])
 
+    parts = urlsplit(body.url)
+    norm_url = urlunsplit((parts.scheme.lower(), parts.netloc.lower(), parts.path, parts.query, ""))
+    ext_id = hashlib.sha256(norm_url.encode("utf-8")).hexdigest()[:32]
+    deduplicated = store.capture_exists("user_capture", ext_id)
+
     capture_id = store.save_capture(
         url=body.url,
         method=extracted["method"],
@@ -289,6 +323,7 @@ async def capture(body: CaptureRequest) -> dict[str, object]:
         hr_verification_status=extracted["hr_verification_status"],
         role_category=role_category,
         source_id="user_capture",
+        external_id=ext_id,
     )
 
     is_listing = bool(extracted["structured_postings"]) or (
@@ -297,6 +332,7 @@ async def capture(body: CaptureRequest) -> dict[str, object]:
 
     return {
         "capture_id": capture_id,
+        "deduplicated": deduplicated,
         "is_listing": is_listing,
         "role_category": role_category,
         **extracted,
@@ -326,6 +362,11 @@ async def discover_run(body: DiscoverRunRequest) -> dict[str, object]:
 
     raw_items, source_statuses = await connectors.discover_from_config(effective_cfg)
     llm_ready = store.has_configured_llm(provider) and body.enrich_with_ai
+    try:
+        max_ai_enrich = max(1, int(os.environ.get("MAX_AI_ENRICH_PER_DISCOVER", "10")))
+    except ValueError:
+        max_ai_enrich = 10
+    ai_enriched_count = 0
 
     new_ids: list[int] = []
     duplicate_count = 0
@@ -352,7 +393,8 @@ async def discover_run(body: DiscoverRunRequest) -> dict[str, object]:
         structured_error = None
         raw_model_output = None
 
-        if llm_ready and model_slice.strip():
+        if llm_ready and ai_enriched_count < max_ai_enrich and model_slice.strip():
+            ai_enriched_count += 1
             try:
                 llm_res = await llm.extract_structured_with_retry(model_slice)
                 structured = llm_res["structured"]
@@ -367,17 +409,33 @@ async def discover_run(body: DiscoverRunRequest) -> dict[str, object]:
                 structured_error = security.redact_secrets(str(exc))
 
         if structured is None:
+            det = extract.extract_structured_deterministic(
+                extracted["page_text"],
+                extracted["structured_postings"],
+                item["url"],
+                extracted["hints"],
+                assume_job_listing=True,
+            )
             structured = {
-                "title": item["title"],
-                "company": item["company"],
-                "location": item["location"],
-                "remote": "yes" if "remote" in str(item["location"]).lower() else "unknown",
-                "employment_type": item["employment_type"],
-                "experience_min_years": None,
-                "fresher_accepted": "yes" if extracted["hints"].get("fresher_mentioned") else "unknown",
-                "required_skills": [],
-                "application_instructions": None,
-                "summary": extracted["page_text"][:260] or "See full description in Excel archive.",
+                **det,
+                "title": item.get("title") or det["title"],
+                "company": (
+                    item.get("company")
+                    if item.get("company") and item.get("company") != "unavailable"
+                    else det["company"]
+                ),
+                "location": (
+                    item.get("location")
+                    if item.get("location") and item.get("location") != "unavailable"
+                    else det["location"]
+                ),
+                "remote": "yes" if "remote" in str(item.get("location", "")).lower() else det["remote"],
+                "employment_type": (
+                    item.get("employment_type")
+                    if item.get("employment_type") and item.get("employment_type") != "unavailable"
+                    else det["employment_type"]
+                ),
+                "summary": det["summary"] or extracted["page_text"][:260] or "See full description in Excel archive.",
             }
 
         role_category = extract.classify_role_category(

@@ -12,6 +12,7 @@ from typing import Any, Iterator
 from cryptography.fernet import Fernet, InvalidToken
 
 DEFAULT_DB_PATH = "/data/vritthi.db"
+_INITIALIZED_DB_PATHS: set[str] = set()
 
 SCHEMA_SQL = """
 PRAGMA journal_mode = WAL;
@@ -156,14 +157,20 @@ def _ensure_column_migrations(connection: sqlite3.Connection) -> None:
 @contextmanager
 def conn() -> Iterator[sqlite3.Connection]:
     db_path = get_db_path()
-    parent = os.path.dirname(os.path.abspath(db_path))
+    abs_path = os.path.abspath(db_path)
+    parent = os.path.dirname(abs_path)
     if parent:
         os.makedirs(parent, exist_ok=True)
+    needs_init = abs_path not in _INITIALIZED_DB_PATHS or not os.path.exists(abs_path)
     connection = sqlite3.connect(db_path, timeout=10.0)
     connection.row_factory = sqlite3.Row
     try:
-        connection.executescript(SCHEMA_SQL)
-        _ensure_column_migrations(connection)
+        connection.execute("PRAGMA busy_timeout = 10000")
+        connection.execute("PRAGMA foreign_keys = ON")
+        if needs_init:
+            connection.executescript(SCHEMA_SQL)
+            _ensure_column_migrations(connection)
+            _INITIALIZED_DB_PATHS.add(abs_path)
         yield connection
         connection.commit()
     except Exception:
@@ -175,6 +182,8 @@ def conn() -> Iterator[sqlite3.Connection]:
 
 def init_db() -> None:
     """Initializes SQLite tables, applies safe column migrations, and validates ENCRYPTION_KEY."""
+    abs_path = os.path.abspath(get_db_path())
+    _INITIALIZED_DB_PATHS.discard(abs_path)
     with conn() as c:
         row = c.execute("SELECT api_key_enc FROM provider WHERE id = 1").fetchone()
     fernet = get_fernet()
@@ -206,18 +215,33 @@ def save_provider(
     report_destination: str | None = None,
     discovery_config: dict[str, Any] | None = None,
 ) -> None:
-    encrypted = get_fernet().encrypt(api_key.encode("utf-8"))
+    fernet = get_fernet()
     clean_url = normalize_base_url(base_url)
     clean_email = alert_email.strip() if alert_email and alert_email.strip() else None
     clean_dest = report_destination.strip() if report_destination and report_destination.strip() else None
     disc_json = json.dumps(discovery_config) if discovery_config is not None else None
     now = time.time()
     with conn() as c:
-        existing = c.execute("SELECT report_destination, discovery_config_json FROM provider WHERE id = 1").fetchone()
+        existing = c.execute(
+            "SELECT base_url, api_key_enc, report_destination, discovery_config_json FROM provider WHERE id = 1"
+        ).fetchone()
         if clean_dest is None and existing:
             clean_dest = existing["report_destination"]
         if disc_json is None and existing:
             disc_json = existing["discovery_config_json"]
+
+        # Preserve previously saved encrypted API key if user left api_key blank on the same provider URL
+        if not api_key and existing and existing["base_url"] == clean_url and existing["api_key_enc"]:
+            try:
+                if fernet.decrypt(existing["api_key_enc"]):
+                    encrypted = existing["api_key_enc"]
+                else:
+                    encrypted = fernet.encrypt(b"")
+            except InvalidToken:
+                encrypted = fernet.encrypt(b"")
+        else:
+            encrypted = fernet.encrypt(api_key.encode("utf-8"))
+
         c.execute(
             """
             INSERT INTO provider (
@@ -291,6 +315,15 @@ def has_configured_llm(provider_row: dict[str, Any] | None) -> bool:
     return bool(provider_row and provider_row.get("base_url") and provider_row.get("chat_model"))
 
 
+def has_saved_api_key(provider_row: dict[str, Any] | None) -> bool:
+    if not provider_row or not provider_row.get("api_key_enc"):
+        return False
+    try:
+        return bool(get_fernet().decrypt(provider_row["api_key_enc"]))
+    except Exception:
+        return False
+
+
 def get_api_key(provider_row: dict[str, Any]) -> str:
     try:
         return get_fernet().decrypt(provider_row["api_key_enc"]).decode("utf-8")
@@ -345,6 +378,54 @@ def save_capture(
         structured_postings[0].get("company") if structured_postings else None
     )
     with conn() as c:
+        if external_id:
+            existing = c.execute(
+                "SELECT id FROM captures WHERE source_id = ? AND external_id = ?",
+                (source_id, external_id),
+            ).fetchone()
+            if existing:
+                c.execute(
+                    """
+                    UPDATE captures SET
+                        url = ?, method = ?, full_text = ?, full_text_chars = ?,
+                        model_input_limit = ?, text_sent_to_model_chars = ?,
+                        structured_postings_json = ?, hints_json = ?,
+                        structured_json = ?, structured_status = ?, structured_error = ?,
+                        raw_model_output = ?, title = ?, company = ?,
+                        date_posted = ?, apply_by_date = ?, apply_url = ?,
+                        hr_contact_name = ?, hr_email = ?, hr_linkedin_url = ?,
+                        hr_verification_status = ?, role_category = ?, created_at = ?
+                    WHERE id = ?
+                    """,
+                    (
+                        url,
+                        method,
+                        full_text,
+                        len(full_text),
+                        model_input_limit,
+                        text_sent_to_model_chars,
+                        json.dumps(structured_postings),
+                        json.dumps(hints),
+                        json.dumps(structured) if structured is not None else None,
+                        structured_status,
+                        structured_error,
+                        raw_model_output,
+                        resolved_title,
+                        resolved_company,
+                        date_posted,
+                        apply_by_date,
+                        apply_url or url,
+                        hr_contact_name,
+                        hr_email,
+                        hr_linkedin_url,
+                        hr_verification_status,
+                        role_category or "Other",
+                        now,
+                        int(existing["id"]),
+                    ),
+                )
+                return int(existing["id"])
+
         cur = c.execute(
             """
             INSERT INTO captures (
